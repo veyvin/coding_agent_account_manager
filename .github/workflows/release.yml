@@ -37,7 +37,8 @@ jobs:
           version: "~> v2"
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Use a repository secret PAT with repo permissions for publishing releases
+          GITHUB_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
           # Token with write access to homebrew-tap and scoop-bucket repos
           # Set this as a repository secret with repo scope
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
