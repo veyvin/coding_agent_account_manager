@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag to release (e.g. v1.0.0). Must already exist in the repo.'
-        required: true
+        description: 'Tag to release (e.g. v1.0.0). Must already exist in the repo. Leave empty for a snapshot build.'
+        required: false
 
 permissions:
   contents: write
@@ -26,7 +26,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref || 'main' }}
+          # Use the provided tag (if any), otherwise fall back to the ref that
+          # triggered the run (branch for push, branch for workflow_dispatch),
+          # and finally 'main' as a safety net.
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.tag) || github.ref || 'main' }}
 
       - uses: actions/setup-go@v7
         with:
@@ -38,12 +41,12 @@ jobs:
       - name: Determine goreleaser args
         id: grargs
         run: |
-          # tag push or workflow_dispatch with tag => real release
-          # otherwise (branch push) => snapshot build (no GitHub Release)
+          # Tag push, or workflow_dispatch with an explicit tag => real release.
+          # Otherwise (branch push, or workflow_dispatch without a tag) => snapshot.
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "args=release --clean" >> "$GITHUB_OUTPUT"
             echo "snapshot=false" >> "$GITHUB_OUTPUT"
-          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
             echo "args=release --clean" >> "$GITHUB_OUTPUT"
             echo "snapshot=false" >> "$GITHUB_OUTPUT"
           else
