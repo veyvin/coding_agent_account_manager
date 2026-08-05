@@ -30,12 +30,15 @@ builds:
       - -X github.com/Dicklesworthstone/coding_agent_account_manager/internal/version.Date={{.Date}}
 
 archives:
-  - id: default
-    format: tar.gz
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    format_overrides:
-      - goos: windows
-        format: zip
+  - id: unix
+    builds: [caam]
+    goos: [linux, darwin]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.tar.gz"
+
+  - id: windows
+    builds: [caam]
+    goos: [windows]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}.zip"
 
 checksum:
   name_template: "SHA256SUMS"
@@ -75,7 +78,7 @@ release:
     - glob: release-manifest.json
 
 # Homebrew tap publishing
-brews:
+homebrews:
   - name: caam
     repository:
       owner: Dicklesworthstone
