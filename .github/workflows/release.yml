@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       tag:
@@ -33,12 +35,28 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@v4.0.0
 
+      - name: Determine goreleaser args
+        id: grargs
+        run: |
+          # tag push or workflow_dispatch with tag => real release
+          # otherwise (branch push) => snapshot build (no GitHub Release)
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "args=release --clean" >> "$GITHUB_OUTPUT"
+            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "args=release --clean" >> "$GITHUB_OUTPUT"
+            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=release --snapshot --clean" >> "$GITHUB_OUTPUT"
+            echo "snapshot=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: ${{ steps.grargs.outputs.args }}
         env:
           # Use the default GITHUB_TOKEN for publishing releases in the current repo
           # (workflow already grants contents: write permission at top level)
@@ -47,7 +65,17 @@ jobs:
           # Set this as a repository secret with repo scope
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
 
+      - name: Upload snapshot artifacts
+        if: ${{ steps.grargs.outputs.snapshot == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: caam-snapshot-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify release assets
+        if: ${{ steps.grargs.outputs.snapshot == 'false' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
