@@ -40,9 +40,9 @@ jobs:
           version: "~> v2"
           args: release --clean
         env:
-          # Use the default GITHUB_TOKEN for publishing releases in the current repo
-          # (workflow already grants contents: write permission at top level)
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # PAT with repo permissions for publishing releases to the target repo
+          # (release target may differ from the current repo, so default GITHUB_TOKEN won't work)
+          GITHUB_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
           # Token with write access to homebrew-tap and scoop-bucket repos (cross-repo)
           # Set this as a repository secret with repo scope
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
