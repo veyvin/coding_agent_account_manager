@@ -41,17 +41,29 @@ jobs:
       - name: Determine goreleaser args
         id: grargs
         run: |
-          # Tag push, or workflow_dispatch with an explicit tag => real release.
-          # Otherwise (branch push, or workflow_dispatch without a tag) => snapshot.
+          # Three modes:
+          #   release       -> tag push, or workflow_dispatch with explicit tag.
+          #                    Runs `goreleaser release`, publishes a real GitHub Release.
+          #   dev-release   -> workflow_dispatch with empty tag.
+          #                    Runs `goreleaser release --snapshot` (builds + signs, no publish),
+          #                    then creates a prerelease GitHub Release via `gh release create`
+          #                    using an auto-generated `dev-*` tag (does NOT match `v*`, so no
+          #                    duplicate tag-push run is triggered).
+          #   snapshot      -> branch push to main.
+          #                    Runs `goreleaser release --snapshot`, uploads dist/ as a workflow
+          #                    artifact only (no GitHub Release).
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "args=release --clean" >> "$GITHUB_OUTPUT"
-            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
           elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && -n "${{ inputs.tag }}" ]]; then
             echo "args=release --clean" >> "$GITHUB_OUTPUT"
-            echo "snapshot=false" >> "$GITHUB_OUTPUT"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "args=release --snapshot --clean" >> "$GITHUB_OUTPUT"
+            echo "mode=dev-release" >> "$GITHUB_OUTPUT"
           else
             echo "args=release --snapshot --clean" >> "$GITHUB_OUTPUT"
-            echo "snapshot=true" >> "$GITHUB_OUTPUT"
+            echo "mode=snapshot" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Run GoReleaser
@@ -65,8 +77,56 @@ jobs:
           # (workflow already grants contents: write permission at top level)
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Create GitHub Release from snapshot (manual trigger, no tag)
+        if: ${{ steps.grargs.outputs.mode == 'dev-release' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          short_sha=$(git rev-parse --short HEAD)
+          ts=$(date -u +"%Y%m%d-%H%M%S")
+          tag="dev-${ts}-${short_sha}"
+          title="Development Build ${ts} (${short_sha})"
+          notes="Auto-generated development build from commit \`${short_sha}\` on ${ts}.
+
+          Built platforms:
+          - macOS (darwin) amd64 + arm64
+          - Linux amd64 + arm64
+          - Windows amd64
+
+          Triggered via workflow_dispatch (no tag)."
+
+          # Collect all release-worthy files from dist/
+          # (archives, checksums, signature, manifest)
+          assets=()
+          for f in \
+            dist/caam_*.tar.gz \
+            dist/caam_*.zip \
+            dist/SHA256SUMS \
+            dist/SHA256SUMS.sig \
+            dist/release-manifest.json
+          do
+            [ -f "$f" ] && assets+=("$f")
+          done
+
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "No artifacts found in dist/" >&2
+            exit 1
+          fi
+
+          echo "Creating prerelease with tag: ${tag}"
+          gh release create "$tag" \
+            --title "$title" \
+            --notes "$notes" \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            "${assets[@]}"
+
+          echo "Release created:"
+          gh release view "$tag" --json url -q .url
+
       - name: Upload snapshot artifacts
-        if: ${{ steps.grargs.outputs.snapshot == 'true' }}
+        if: ${{ steps.grargs.outputs.mode == 'snapshot' }}
         uses: actions/upload-artifact@v4
         with:
           name: caam-snapshot-${{ github.sha }}
@@ -75,7 +135,7 @@ jobs:
           retention-days: 14
 
       - name: Verify release assets
-        if: ${{ steps.grargs.outputs.snapshot == 'false' }}
+        if: ${{ steps.grargs.outputs.mode == 'release' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
